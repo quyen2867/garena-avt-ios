@@ -36,6 +36,8 @@ pub struct ChangeResponse {
     pub handle: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub captcha_image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl ChangeResponse {
@@ -45,6 +47,7 @@ impl ChangeResponse {
             code: "done".to_string(),
             handle: None,
             captcha_image: None,
+            detail: None,
         }
     }
 
@@ -54,6 +57,7 @@ impl ChangeResponse {
             code: error.code().to_string(),
             handle: None,
             captcha_image: None,
+            detail: error.detail().map(str::to_string),
         }
     }
 
@@ -63,6 +67,7 @@ impl ChangeResponse {
             code: "captcha_required".to_string(),
             handle: Some(handle),
             captcha_image: Some(STANDARD.encode(image)),
+            detail: None,
         }
     }
 
@@ -238,6 +243,7 @@ mod tests {
             assert_eq!(response.code, "invalid_argument");
             assert_eq!(response.handle, None);
             assert_eq!(response.captcha_image, None);
+            assert_eq!(response.detail, None);
         }
     }
 
@@ -250,6 +256,13 @@ mod tests {
         assert_eq!(
             ChangeResponse::error(&AvatarError::LoginRejected).to_json(),
             r#"{"ok":false,"code":"login_rejected"}"#
+        );
+        assert_eq!(
+            ChangeResponse::error(&AvatarError::HttpError(
+                "stage=upload_header http=403".into()
+            ))
+            .to_json(),
+            r#"{"ok":false,"code":"http_error","detail":"stage=upload_header http=403"}"#
         );
         let captcha = ChangeResponse::captcha(9, b"png");
         assert_eq!(

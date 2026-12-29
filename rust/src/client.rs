@@ -108,7 +108,9 @@ impl AvatarClient {
             // A successful status with no packet is not a turn to send
             // anything; keep reading as the reference client does.
         }
-        Err(AvatarError::ServerError)
+        Err(AvatarError::ServerError(format!(
+            "stage=send_and_read wanted={wanted:?} frames>{MAX_FRAMES}"
+        )))
     }
 
     fn captcha_outcome(&mut self) -> CoreResult<LoginOutcome> {
@@ -126,7 +128,7 @@ impl AvatarClient {
                 Step::Captcha => return self.captcha_outcome(),
                 Step::LoginDone => return Ok(LoginOutcome::LoggedIn),
                 Step::Error(error) => return Err(error),
-                Step::Complete => return Err(AvatarError::ServerError),
+                Step::Complete => return Err(AvatarError::ServerError(String::new())),
                 Step::Next(packet) => {
                     if round == 2 {
                         // The reference client checks the post-login state
@@ -134,14 +136,14 @@ impl AvatarClient {
                         if self.backend.stage()? == STAGE_IDLE {
                             return Ok(LoginOutcome::LoggedIn);
                         }
-                        return Err(AvatarError::ServerError);
+                        return Err(AvatarError::ServerError(String::new()));
                     }
                     let encrypted = round == 1;
                     step = self.send_and_read(&packet, encrypted, Wanted::Login)?;
                 }
             }
         }
-        Err(AvatarError::ServerError)
+        Err(AvatarError::ServerError(String::new()))
     }
 
     pub fn login(&mut self, account: &str, password: &str) -> CoreResult<LoginOutcome> {
@@ -174,7 +176,10 @@ impl AvatarClient {
 
         let (code, form_body) = self.backend.prepare_upload(image, model)?;
         if code != CODE_OK {
-            return Err(AvatarError::from_status(code));
+            return Err(AvatarError::from_status_detail(
+                code,
+                format!("stage=prepare_upload backend={code} model={model} image_bytes={}", image.len()),
+            ));
         }
         let target = self.backend.upload_target()?;
         let content_type = self.backend.upload_content_type()?;
@@ -196,10 +201,21 @@ impl AvatarClient {
             .backend
             .upload_header(response.status, &response.body)?;
         if code != CODE_OK {
-            return Err(AvatarError::from_status(code));
+            return Err(AvatarError::from_status_detail(
+                code,
+                format!(
+                    "stage=upload_header backend={code} http={} host={} path={} body={}",
+                    response.status,
+                    target.host,
+                    target.path,
+                    body_snippet(&response.body)
+                ),
+            ));
         }
 
+        let mut chunk_index = 0usize;
         while self.backend.stage()? == STAGE_UPLOAD {
+            chunk_index += 1;
             let chunk = self
                 .backend
                 .upload_next_chunk()?
@@ -219,25 +235,49 @@ impl AvatarClient {
                 .backend
                 .upload_chunk_reply(response.status, &response.body)?;
             if code != CODE_OK {
-                return Err(AvatarError::from_status(code));
+                return Err(AvatarError::from_status_detail(
+                    code,
+                    format!(
+                        "stage=upload_chunk#{chunk_index} backend={code} http={} path={} body={}",
+                        response.status,
+                        chunk.path,
+                        body_snippet(&response.body)
+                    ),
+                ));
             }
         }
 
         let (code, update) = self.backend.build_user_info_update()?;
         if code != CODE_OK || update.is_empty() {
-            return Err(if code != CODE_OK {
-                AvatarError::from_status(code)
-            } else {
-                AvatarError::ServerError
-            });
+            return Err(AvatarError::from_status_detail(
+                code,
+                format!("stage=build_user_info_update backend={code} packet_bytes={}", update.len()),
+            ));
         }
 
         match self.send_and_read(&update, true, Wanted::Update)? {
             Step::Complete => Ok(()),
             Step::Captcha => Err(AvatarError::CaptchaRequired),
             Step::Error(error) => Err(error),
-            Step::Next(_) | Step::LoginDone => Err(AvatarError::ServerError),
+            Step::Next(_) | Step::LoginDone => Err(AvatarError::ServerError(
+                "stage=update_no_complete_packet".into(),
+            )),
         }
+    }
+}
+
+/// Short printable snippet of an HTTP response body for error detail.
+fn body_snippet(body: &[u8]) -> String {
+    let text: String = String::from_utf8_lossy(body)
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(200)
+        .collect();
+    let text = text.trim();
+    if text.is_empty() {
+        format!("<empty {} bytes>", body.len())
+    } else {
+        text.to_string()
     }
 }
 

@@ -17,13 +17,13 @@ pub struct GxxConnection {
 
 impl GxxConnection {
     pub fn connect(host: &str, port: u16, timeout: Duration) -> CoreResult<Self> {
-        let stream = connect_tcp(host, port, timeout).map_err(|_| AvatarError::NetworkError)?;
+        let stream = connect_tcp(host, port, timeout).map_err(|e| AvatarError::NetworkError(format!("stage=gxx_connect {host}:{port} {e}")))?;
         stream
             .set_read_timeout(Some(timeout))
-            .map_err(|_| AvatarError::NetworkError)?;
+            .map_err(|e| AvatarError::NetworkError(format!("stage=gxx_set_timeout {e}")))?;
         stream
             .set_write_timeout(Some(timeout))
-            .map_err(|_| AvatarError::NetworkError)?;
+            .map_err(|e| AvatarError::NetworkError(format!("stage=gxx_set_timeout {e}")))?;
         Ok(Self {
             stream,
             buffered: Vec::new(),
@@ -34,13 +34,13 @@ impl GxxConnection {
     pub fn send(&mut self, packet: &[u8]) -> CoreResult<()> {
         self.stream
             .write_all(packet)
-            .map_err(|_| AvatarError::NetworkError)
+            .map_err(|e| AvatarError::NetworkError(format!("stage=gxx_send bytes={} {e}", packet.len())))
     }
 
     pub fn read_frame(&mut self) -> CoreResult<Vec<u8>> {
         self.stream
             .set_read_timeout(Some(self.default_timeout))
-            .map_err(|_| AvatarError::NetworkError)?;
+            .map_err(|e| AvatarError::NetworkError(format!("stage=gxx_set_timeout {e}")))?;
         loop {
             if self.buffered.len() >= 4 {
                 let length =
@@ -60,7 +60,10 @@ impl GxxConnection {
 
             let mut chunk = [0u8; READ_CHUNK];
             match self.stream.read(&mut chunk) {
-                Ok(0) => return Err(AvatarError::NetworkError),
+                Ok(0) => return Err(AvatarError::NetworkError(format!(
+                    "stage=gxx_read closed buffered={}",
+                    self.buffered.len()
+                ))),
                 Ok(n) => {
                     if self.buffered.len().saturating_add(n) > MAX_GXX_FRAME_BYTES + 4 {
                         return Err(AvatarError::IntegrityError);
@@ -68,7 +71,7 @@ impl GxxConnection {
                     self.buffered.extend_from_slice(&chunk[..n]);
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => return Err(AvatarError::NetworkError),
+                Err(e) => return Err(AvatarError::NetworkError(format!("stage=gxx_read {e}"))),
             }
         }
     }

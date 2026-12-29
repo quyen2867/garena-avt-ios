@@ -61,22 +61,29 @@ fn request(
     body: Option<&[u8]>,
     timeout: Duration,
 ) -> CoreResult<HttpResponse> {
-    let mut stream = connect_tcp(host, port, timeout).map_err(|_| AvatarError::NetworkError)?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|_| AvatarError::NetworkError)?;
-    stream
-        .set_write_timeout(Some(timeout))
-        .map_err(|_| AvatarError::NetworkError)?;
-    stream
-        .write_all(head)
-        .map_err(|_| AvatarError::NetworkError)?;
+    let mut stream = connect_tcp(host, port, timeout).map_err(|e| {
+        AvatarError::NetworkError(format!("stage=http_connect {host}:{port} {e}"))
+    })?;
+    stream.set_read_timeout(Some(timeout)).map_err(|e| {
+        AvatarError::NetworkError(format!("stage=http_set_timeout {e}"))
+    })?;
+    stream.set_write_timeout(Some(timeout)).map_err(|e| {
+        AvatarError::NetworkError(format!("stage=http_set_timeout {e}"))
+    })?;
+    stream.write_all(head).map_err(|e| {
+        AvatarError::NetworkError(format!("stage=http_write_head {host}:{port} {e}"))
+    })?;
     if let Some(body) = body {
-        stream
-            .write_all(body)
-            .map_err(|_| AvatarError::NetworkError)?;
+        stream.write_all(body).map_err(|e| {
+            AvatarError::NetworkError(format!(
+                "stage=http_write_body {host}:{port} bytes={} {e}",
+                body.len()
+            ))
+        })?;
     }
-    stream.flush().map_err(|_| AvatarError::NetworkError)?;
+    stream.flush().map_err(|e| {
+        AvatarError::NetworkError(format!("stage=http_flush {e}"))
+    })?;
     read_response(stream)
 }
 
@@ -97,7 +104,7 @@ fn read_response(stream: TcpStream) -> CoreResult<HttpResponse> {
                 break;
             }
             if header_bytes >= MAX_HEADER_BYTES {
-                return Err(AvatarError::HttpError);
+                return Err(AvatarError::HttpError(String::new()));
             }
             if let Some(colon) = line.iter().position(|byte| *byte == b':') {
                 let name = String::from_utf8_lossy(&line[..colon])
@@ -110,7 +117,7 @@ fn read_response(stream: TcpStream) -> CoreResult<HttpResponse> {
             }
         }
         if !headers_complete {
-            return Err(AvatarError::HttpError);
+            return Err(AvatarError::HttpError(String::new()));
         }
         if (100..200).contains(&status) {
             // Skip an interim response such as "100 Continue" and read the real one.
@@ -125,14 +132,14 @@ fn read_response(stream: TcpStream) -> CoreResult<HttpResponse> {
         {
             read_chunked_body(&mut reader)?
         } else if let Some(length) = headers.get("content-length") {
-            let length: usize = length.parse().map_err(|_| AvatarError::HttpError)?;
+            let length: usize = length.parse().map_err(|_| AvatarError::HttpError(String::new()))?;
             if length > MAX_RESPONSE_BODY {
-                return Err(AvatarError::HttpError);
+                return Err(AvatarError::HttpError(String::new()));
             }
             let mut body = vec![0u8; length];
-            reader
-                .read_exact(&mut body)
-                .map_err(|_| AvatarError::NetworkError)?;
+            reader.read_exact(&mut body).map_err(|e| {
+                AvatarError::NetworkError(format!("stage=http_read_body len={length} {e}"))
+            })?;
             body
         } else {
             read_to_end_limited(&mut reader, MAX_RESPONSE_BODY)?
@@ -143,7 +150,7 @@ fn read_response(stream: TcpStream) -> CoreResult<HttpResponse> {
 
 fn read_line<R: BufRead>(reader: &mut R, remaining: usize) -> CoreResult<Vec<u8>> {
     if remaining == 0 {
-        return Err(AvatarError::HttpError);
+        return Err(AvatarError::HttpError(String::new()));
     }
     let limit = remaining.min(MAX_HEADER_BYTES);
     let mut line = Vec::new();
@@ -151,12 +158,14 @@ fn read_line<R: BufRead>(reader: &mut R, remaining: usize) -> CoreResult<Vec<u8>
         .by_ref()
         .take(limit as u64)
         .read_until(b'\n', &mut line)
-        .map_err(|_| AvatarError::NetworkError)?;
+        .map_err(|e| AvatarError::NetworkError(format!("stage=http_read_line {e}")))?;
     if read == 0 {
-        return Err(AvatarError::NetworkError);
+        return Err(AvatarError::NetworkError(
+            "stage=http_read_line connection closed with no response".into(),
+        ));
     }
     if !line.ends_with(b"\n") {
-        return Err(AvatarError::HttpError);
+        return Err(AvatarError::HttpError(String::new()));
     }
     while matches!(line.last(), Some(b'\n' | b'\r')) {
         line.pop();
@@ -165,17 +174,24 @@ fn read_line<R: BufRead>(reader: &mut R, remaining: usize) -> CoreResult<Vec<u8>
 }
 
 fn parse_status_line(line: &[u8]) -> CoreResult<u16> {
-    let text = std::str::from_utf8(line).map_err(|_| AvatarError::HttpError)?;
+    let text = std::str::from_utf8(line).map_err(|_| {
+        AvatarError::HttpError(format!(
+            "stage=http_status_line not utf8: {:?}",
+            String::from_utf8_lossy(line)
+        ))
+    })?;
     let mut parts = text.split_whitespace();
-    let version = parts.next().ok_or(AvatarError::HttpError)?;
+    let version = parts.next().ok_or(AvatarError::HttpError(String::new()))?;
     if !version.starts_with("HTTP/") {
-        return Err(AvatarError::HttpError);
+        return Err(AvatarError::HttpError(format!(
+            "stage=http_status_line bad: {text:?}"
+        )));
     }
     parts
         .next()
-        .ok_or(AvatarError::HttpError)?
+        .ok_or(AvatarError::HttpError(String::new()))?
         .parse::<u16>()
-        .map_err(|_| AvatarError::HttpError)
+        .map_err(|_| AvatarError::HttpError(String::new()))
 }
 
 fn read_chunked_body<R: BufRead>(reader: &mut R) -> CoreResult<Vec<u8>> {
@@ -184,12 +200,12 @@ fn read_chunked_body<R: BufRead>(reader: &mut R) -> CoreResult<Vec<u8>> {
     loop {
         chunk_count += 1;
         if chunk_count > 100_000 {
-            return Err(AvatarError::HttpError);
+            return Err(AvatarError::HttpError(String::new()));
         }
         let line = read_line(reader, MAX_HEADER_BYTES)?;
-        let text = std::str::from_utf8(&line).map_err(|_| AvatarError::HttpError)?;
+        let text = std::str::from_utf8(&line).map_err(|_| AvatarError::HttpError(String::new()))?;
         let size_text = text.split(';').next().unwrap_or("").trim();
-        let size = usize::from_str_radix(size_text, 16).map_err(|_| AvatarError::HttpError)?;
+        let size = usize::from_str_radix(size_text, 16).map_err(|_| AvatarError::HttpError(String::new()))?;
         if size == 0 {
             // Consume optional trailers until the terminating empty line.
             for _ in 0..MAX_HEADER_LINES {
@@ -201,19 +217,19 @@ fn read_chunked_body<R: BufRead>(reader: &mut R) -> CoreResult<Vec<u8>> {
             return Ok(body);
         }
         if size > MAX_RESPONSE_BODY || body.len().saturating_add(size) > MAX_RESPONSE_BODY {
-            return Err(AvatarError::HttpError);
+            return Err(AvatarError::HttpError(String::new()));
         }
         let old_len = body.len();
         body.resize(old_len + size, 0);
-        reader
-            .read_exact(&mut body[old_len..])
-            .map_err(|_| AvatarError::NetworkError)?;
+        reader.read_exact(&mut body[old_len..]).map_err(|e| {
+            AvatarError::NetworkError(format!("stage=http_read_chunk size={size} {e}"))
+        })?;
         let mut crlf = [0u8; 2];
-        reader
-            .read_exact(&mut crlf)
-            .map_err(|_| AvatarError::NetworkError)?;
+        reader.read_exact(&mut crlf).map_err(|e| {
+            AvatarError::NetworkError(format!("stage=http_read_chunk_crlf {e}"))
+        })?;
         if crlf != *b"\r\n" {
-            return Err(AvatarError::HttpError);
+            return Err(AvatarError::HttpError(String::new()));
         }
     }
 }
@@ -223,9 +239,9 @@ fn read_to_end_limited<R: Read>(reader: &mut R, limit: usize) -> CoreResult<Vec<
     let read = reader
         .take((limit as u64).saturating_add(1))
         .read_to_end(&mut body)
-        .map_err(|_| AvatarError::NetworkError)?;
+        .map_err(|e| AvatarError::NetworkError(format!("stage=http_read_to_end {e}")))?;
     if read > limit {
-        return Err(AvatarError::HttpError);
+        return Err(AvatarError::HttpError(String::new()));
     }
     Ok(body)
 }

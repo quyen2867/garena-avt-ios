@@ -5,13 +5,13 @@ use std::fmt;
 pub enum AvatarError {
     InvalidImage,
     InvalidState,
-    ServerError,
+    ServerError(String),
     IntegrityError,
     InvalidArgument,
     CaptchaRequired,
     LoginRejected,
-    HttpError,
-    NetworkError,
+    HttpError(String),
+    NetworkError(String),
     CaptchaFetchError,
     NotLoggedIn,
     ImageTooLarge,
@@ -24,13 +24,13 @@ impl AvatarError {
         match self {
             Self::InvalidImage => "invalid_image",
             Self::InvalidState => "invalid_state",
-            Self::ServerError => "server_error",
+            Self::ServerError(_) => "server_error",
             Self::IntegrityError => "integrity_error",
             Self::InvalidArgument => "invalid_argument",
             Self::CaptchaRequired => "captcha_required",
             Self::LoginRejected => "login_rejected",
-            Self::HttpError => "http_error",
-            Self::NetworkError => "network_error",
+            Self::HttpError(_) => "http_error",
+            Self::NetworkError(_) => "network_error",
             Self::CaptchaFetchError => "captcha_fetch_failed",
             Self::NotLoggedIn => "not_logged_in",
             Self::ImageTooLarge => "image_too_large",
@@ -44,14 +44,37 @@ impl AvatarError {
         match code {
             -1 => Self::InvalidImage,
             -2 => Self::InvalidState,
-            -3 => Self::ServerError,
+            -3 => Self::ServerError(String::new()),
             -4 => Self::IntegrityError,
             -5 => Self::InvalidArgument,
             -6 => Self::CaptchaRequired,
             -7 => Self::LoginRejected,
-            -8 => Self::HttpError,
+            -8 => Self::HttpError(String::new()),
             n if n < 0 => Self::Internal(format!("backend status {n}")),
-            _ => Self::ServerError,
+            _ => Self::ServerError(String::new()),
+        }
+    }
+}
+
+impl AvatarError {
+    /// Human-readable diagnostic detail (stage, HTTP status, body snippet,
+    /// io error) shown in the UI so a screenshot identifies the exact cause.
+    pub fn detail(&self) -> Option<&str> {
+        let text = match self {
+            Self::ServerError(d) | Self::HttpError(d) | Self::NetworkError(d)
+            | Self::Internal(d) => d.as_str(),
+            _ => "",
+        };
+        if text.is_empty() { None } else { Some(text) }
+    }
+
+    pub fn from_status_detail(code: i32, detail: String) -> Self {
+        match Self::from_status(code) {
+            Self::ServerError(_) => Self::ServerError(detail),
+            Self::HttpError(_) => Self::HttpError(detail),
+            Self::NetworkError(_) => Self::NetworkError(detail),
+            Self::Internal(_) => Self::Internal(detail),
+            other => other,
         }
     }
 }

@@ -8,6 +8,7 @@ enum GarenaCore {
         var code: String
         var handle: UInt64?
         var captchaImage: Data?
+        var detail: String?
     }
 
     static func version() -> String {
@@ -16,7 +17,7 @@ enum GarenaCore {
         return String(cString: ptr)
     }
 
-    struct Failure: Error { var code: String }
+    struct Failure: Error { var code: String; var detail: String? }
 
     /// Decode/EXIF-rotate/center-crop to 512x512 in Rust.
     static func prepareImage(_ data: Data) async -> Result<Data, Failure> {
@@ -37,9 +38,11 @@ enum GarenaCore {
             if let outError = outError {
                 let json = String(cString: outError)
                 garena_free_string(outError)
-                return .failure(Failure(code: parse(json)?.code ?? "invalid_image"))
+                let parsed = parse(json)
+                return .failure(Failure(code: parsed?.code ?? "invalid_image",
+                                        detail: parsed?.detail))
             }
-            return .failure(Failure(code: "invalid_image"))
+            return .failure(Failure(code: "invalid_image", detail: nil))
         }.value
     }
 
@@ -68,12 +71,13 @@ enum GarenaCore {
 
     private static func consume(_ ptr: UnsafeMutablePointer<CChar>?) -> Response {
         guard let ptr = ptr else {
-            return Response(ok: false, code: "internal_error", handle: nil, captchaImage: nil)
+            return Response(ok: false, code: "internal_error", handle: nil, captchaImage: nil, detail: "null FFI result")
         }
         defer { garena_free_string(ptr) }
         let json = String(cString: ptr)
         return parse(json) ?? Response(ok: false, code: "internal_error",
-                                        handle: nil, captchaImage: nil)
+                                        handle: nil, captchaImage: nil,
+                                        detail: "bad JSON: \(json.prefix(200))")
     }
 
     private static func parse(_ json: String) -> Response? {
@@ -88,6 +92,7 @@ enum GarenaCore {
             ok: obj["ok"] as? Bool ?? false,
             code: obj["code"] as? String ?? "unknown",
             handle: (obj["handle"] as? NSNumber)?.uint64Value,
-            captchaImage: captcha)
+            captchaImage: captcha,
+            detail: obj["detail"] as? String)
     }
 }

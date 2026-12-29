@@ -83,7 +83,11 @@ struct ContentView: View {
                        let data = try? await item.loadTransferable(type: Data.self) {
                         // Convert HEIC/HEIF (iPhone default) to JPEG for Rust core
                         if let ui = UIImage(data: data) {
-                            let renderer = UIGraphicsImageRenderer(size: ui.size)
+                            // scale=1: default renderer uses screen scale (3x),
+                            // tripling pixels for no benefit (core crops 512).
+                            let format = UIGraphicsImageRendererFormat()
+                            format.scale = 1
+                            let renderer = UIGraphicsImageRenderer(size: ui.size, format: format)
                             let normalized = renderer.image { _ in
                                 ui.draw(in: CGRect(origin: .zero, size: ui.size))
                             }
@@ -111,11 +115,12 @@ struct ContentView: View {
         case .success(let data):
             prepared = data
         case .failure(let failure):
-            status = "Ảnh lỗi: \(describe(failure.code))"
+            status = "Ảnh lỗi: \(describe(failure.code))" + detailSuffix(failure.detail)
             return
         }
         status = "Đang đăng nhập + tải ảnh lên…"
-        let model = "iOS-\(UIDevice.current.systemVersion)"
+        // Android sends Build.MODEL; send device model equivalent.
+        let model = UIDevice.current.model
         let result = await GarenaCore.changeAvatar(
             account: username, password: password,
             preparedImage: prepared, model: model)
@@ -147,8 +152,13 @@ struct ContentView: View {
         } else {
             captchaHandle = nil
             captchaImage = nil
-            status = "Lỗi: \(describe(result.code))"
+            status = "Lỗi: \(describe(result.code))" + detailSuffix(result.detail)
         }
+    }
+
+    private func detailSuffix(_ detail: String?) -> String {
+        guard let detail = detail, !detail.isEmpty else { return "" }
+        return "\nChi tiết: \(detail)"
     }
 
     private func describe(_ code: String) -> String {

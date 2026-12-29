@@ -11,7 +11,14 @@ use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 fn json_error(code: &str) -> *mut c_char {
-    let json = format!(r#"{{"ok":false,"code":"{code}"}}"#);
+    json_error_detail(code, None)
+}
+
+fn json_error_detail(code: &str, detail: Option<&str>) -> *mut c_char {
+    let json = match detail {
+        Some(detail) => serde_json::json!({"ok": false, "code": code, "detail": detail}).to_string(),
+        None => format!(r#"{{"ok":false,"code":"{code}"}}"#),
+    };
     CString::new(json)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
@@ -132,11 +139,19 @@ pub unsafe extern "C" fn garena_prepare_image(
     *out_error = std::ptr::null_mut();
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         let Some(image) = read_bytes(image, image_len) else {
-            return Err("invalid_argument");
+            return Err(("invalid_argument", None));
         };
         image_processing::prepare_avatar(image)
             .map(|prepared| prepared.bytes)
-            .map_err(|error| error.code())
+            .map_err(|error| {
+                (
+                    error.code(),
+                    error
+                        .detail()
+                        .map(str::to_string)
+                        .or_else(|| Some(format!("input_bytes={}", image.len()))),
+                )
+            })
     }));
     match outcome {
         Ok(Ok(bytes)) => {
@@ -147,8 +162,8 @@ pub unsafe extern "C" fn garena_prepare_image(
             std::mem::forget(boxed);
             0
         }
-        Ok(Err(code)) => {
-            *out_error = json_error(code);
+        Ok(Err((code, detail))) => {
+            *out_error = json_error_detail(code, detail.as_deref());
             1
         }
         Err(_) => {
