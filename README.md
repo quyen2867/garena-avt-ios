@@ -1,7 +1,4 @@
 # Garena Avatar Changer — iOS
-
-App iOS đổi avatar Garena, port từ bản Android
-[Yakayna/Garena-Avatar-Changer](https://github.com/Yakayna/Garena-Avatar-Changer)
 (MIT — xem `LICENSE` và `NOTICE`; file nhị phân `rust/vendor/sign_cos.wasm`
 không thuộc MIT, quyền thuộc tác giả gốc).
 
