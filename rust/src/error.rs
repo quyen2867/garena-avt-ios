@@ -17,6 +17,7 @@ pub enum AvatarError {
     ImageTooLarge,
     UnsupportedFormat,
     Internal(String),
+    Detailed(Box<AvatarError>, String),
 }
 
 impl AvatarError {
@@ -36,6 +37,7 @@ impl AvatarError {
             Self::ImageTooLarge => "image_too_large",
             Self::UnsupportedFormat => "unsupported_format",
             Self::Internal(_) => "internal_error",
+            Self::Detailed(inner, _) => inner.code(),
         }
     }
 
@@ -62,7 +64,7 @@ impl AvatarError {
     pub fn detail(&self) -> Option<&str> {
         let text = match self {
             Self::ServerError(d) | Self::HttpError(d) | Self::NetworkError(d)
-            | Self::Internal(d) => d.as_str(),
+            | Self::Internal(d) | Self::Detailed(_, d) => d.as_str(),
             _ => "",
         };
         if text.is_empty() { None } else { Some(text) }
@@ -74,6 +76,7 @@ impl AvatarError {
             Self::HttpError(_) => Self::HttpError(detail),
             Self::NetworkError(_) => Self::NetworkError(detail),
             Self::Internal(_) => Self::Internal(detail),
+            other if !detail.is_empty() => Self::Detailed(Box::new(other), detail),
             other => other,
         }
     }
@@ -83,6 +86,7 @@ impl fmt::Display for AvatarError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Internal(message) => write!(f, "internal error: {message}"),
+            Self::Detailed(inner, message) => write!(f, "{}: {message}", inner.code()),
             other => f.write_str(other.code()),
         }
     }

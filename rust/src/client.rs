@@ -128,22 +128,29 @@ impl AvatarClient {
                 Step::Captcha => return self.captcha_outcome(),
                 Step::LoginDone => return Ok(LoginOutcome::LoggedIn),
                 Step::Error(error) => return Err(error),
-                Step::Complete => return Err(AvatarError::ServerError(String::new())),
+                Step::Complete => {
+                    return Err(AvatarError::ServerError(format!(
+                        "stage=login_unexpected_complete round={round}"
+                    )));
+                }
                 Step::Next(packet) => {
                     if round == 2 {
                         // The reference client checks the post-login state
                         // after the encrypted token round.
-                        if self.backend.stage()? == STAGE_IDLE {
+                        let stage = self.backend.stage()?;
+                        if stage == STAGE_IDLE {
                             return Ok(LoginOutcome::LoggedIn);
                         }
-                        return Err(AvatarError::ServerError(String::new()));
+                        return Err(AvatarError::ServerError(format!(
+                            "stage=login_incomplete round={round} backend_stage={stage}"
+                        )));
                     }
                     let encrypted = round == 1;
                     step = self.send_and_read(&packet, encrypted, Wanted::Login)?;
                 }
             }
         }
-        Err(AvatarError::ServerError(String::new()))
+        Err(AvatarError::ServerError("stage=login_exhausted_rounds".into()))
     }
 
     pub fn login(&mut self, account: &str, password: &str) -> CoreResult<LoginOutcome> {
@@ -160,7 +167,10 @@ impl AvatarClient {
     pub fn submit_captcha(&mut self, captcha_key: &str, answer: &str) -> CoreResult<LoginOutcome> {
         let (code, initial_packet) = self.backend.retry_with_captcha(captcha_key, answer)?;
         if code != CODE_OK {
-            return Err(AvatarError::from_status(code));
+            return Err(AvatarError::from_status_detail(
+                code,
+                format!("stage=retry_with_captcha backend={code}"),
+            ));
         }
         self.connect()?;
         self.drive_login(initial_packet)
@@ -171,7 +181,10 @@ impl AvatarClient {
             return Err(AvatarError::NotLoggedIn);
         }
         if self.backend.validate_image(image)?.is_none() {
-            return Err(AvatarError::InvalidImage);
+            return Err(AvatarError::from_status_detail(
+                -1,
+                format!("stage=validate_image image_bytes={}", image.len()),
+            ));
         }
 
         let (code, form_body) = self.backend.prepare_upload(image, model)?;

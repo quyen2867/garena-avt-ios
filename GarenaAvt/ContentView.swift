@@ -1,11 +1,14 @@
+import ImageIO
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var pickerItem: PhotosPickerItem?
     @State private var imageData: Data?
+    @State private var imageLoadTask: Task<Void, Never>?
     @State private var status = "Chưa chạy."
     @State private var busy = false
     @State private var captchaHandle: UInt64?
@@ -13,12 +16,12 @@ struct ContentView: View {
     @State private var captchaCode = ""
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             Form {
                 Section(header: Text("Tài khoản Garena")) {
                     TextField("Tên đăng nhập", text: $username)
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                     SecureField("Mật khẩu", text: $password)
                 }
 
@@ -44,8 +47,8 @@ struct ContentView: View {
                                 .frame(maxHeight: 80)
                         }
                         TextField("Nhập mã captcha", text: $captchaCode)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                         Button("Gửi captcha") {
                             Task { await submitCaptcha() }
                         }
@@ -70,6 +73,7 @@ struct ContentView: View {
                 Section(header: Text("Trạng thái")) {
                     Text(status)
                         .font(.footnote)
+                        .textSelection(.enabled)
                 }
 
                 Section(footer: Text("Tool không chính thức, đăng nhập thẳng vào server Garena. Nên test bằng acc phụ trước. Mật khẩu chỉ dùng trong app, không lưu lại. Core v\(GarenaCore.version())")) {
@@ -78,27 +82,79 @@ struct ContentView: View {
             }
             .navigationTitle("Garena Avatar")
             .onChange(of: pickerItem) { item in
-                Task {
-                    if let item = item,
-                       let data = try? await item.loadTransferable(type: Data.self) {
-                        // Convert HEIC/HEIF (iPhone default) to JPEG for Rust core
-                        if let ui = UIImage(data: data) {
-                            // scale=1: default renderer uses screen scale (3x),
-                            // tripling pixels for no benefit (core crops 512).
-                            let format = UIGraphicsImageRendererFormat()
-                            format.scale = 1
-                            let renderer = UIGraphicsImageRenderer(size: ui.size, format: format)
-                            let normalized = renderer.image { _ in
-                                ui.draw(in: CGRect(origin: .zero, size: ui.size))
+                imageLoadTask?.cancel()
+                guard let item = item else { return }
+                imageLoadTask = Task {
+                    let loadedData: Data
+                    do {
+                        guard let data = try await item.loadTransferable(type: Data.self) else {
+                            if !Task.isCancelled && pickerItem == item {
+                                status = "Không đọc được ảnh đã chọn."
                             }
-                            imageData = normalized.jpegData(compressionQuality: 0.92) ?? data
-                        } else {
-                            imageData = data
+                            return
                         }
+                        loadedData = data
+                    } catch {
+                        if !Task.isCancelled && pickerItem == item {
+                            status = "Không tải được ảnh (kiểm tra kết nối nếu ảnh nằm trên iCloud): \(error.localizedDescription)"
+                        }
+                        return
                     }
+                    let normalized = await Task.detached(priority: .userInitiated) {
+                        Self.normalizeImage(loadedData)
+                    }.value
+                    guard !Task.isCancelled && pickerItem == item else { return }
+                    imageData = normalized
                 }
             }
         }
+    }
+
+    /// Keeps supported formats (JPEG/PNG/WebP/GIF/BMP) under Rust's 24MP / 32MB
+    /// limits untouched so PNG alpha and original quality are preserved.
+    /// Converts HEIC/HEIF or oversized photos off the main actor using ImageIO.
+    private static func normalizeImage(_ data: Data) -> Data {
+        let maxBytes = 32 * 1024 * 1024
+        let maxPixels: Int64 = 24_000_000
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return data
+        }
+        let supported: Set<String> = [
+            UTType.jpeg.identifier,
+            UTType.png.identifier,
+            UTType.webP.identifier,
+            UTType.gif.identifier,
+            UTType.bmp.identifier,
+        ]
+        if let typeID = CGImageSourceGetType(source).map({ $0 as String }),
+           supported.contains(typeID),
+           data.count <= maxBytes,
+           let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let width = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.int64Value,
+           let height = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.int64Value,
+           width > 0, height > 0, width <= maxPixels / height {
+            return data
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2048,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return data
+        }
+        let ui = UIImage(cgImage: cgImage)
+        let hasAlpha: Bool
+        switch cgImage.alphaInfo {
+        case .first, .last, .premultipliedFirst, .premultipliedLast:
+            hasAlpha = true
+        default:
+            hasAlpha = false
+        }
+        if hasAlpha, let png = ui.pngData() {
+            return png
+        }
+        return ui.jpegData(compressionQuality: 0.92) ?? data
     }
 
     private func run() async {
@@ -108,6 +164,7 @@ struct ContentView: View {
         if let handle = captchaHandle {
             GarenaCore.cancel(handle: handle)
             captchaHandle = nil
+            captchaImage = nil
         }
         status = "Đang xử lý ảnh…"
         let prepared: Data
