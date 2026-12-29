@@ -7,6 +7,7 @@ use crate::backend::Backend;
 use crate::error::{AvatarError, CoreResult};
 use crate::gxx::GxxConnection;
 use crate::http;
+use crate::net::resolve_host;
 use std::time::Duration;
 
 const STAGE_IDLE: i32 = 0;
@@ -202,14 +203,44 @@ impl AvatarClient {
             self.timeout
         };
 
-        let response = http::post(
-            &target.host,
-            UPLOAD_PORT,
-            &target.path,
-            &content_type,
-            &form_body,
-            timeout,
-        )?;
+        // Pin one resolved upload address for header + all chunks. The
+        // upload host has multiple A records and the task created by the
+        // header lives on that node; re-resolving per chunk can land on
+        // another node, which answers 500 "No Such Task" (seen on iOS,
+        // where getaddrinfo rotates results, at chunkID=2).
+        let addrs = resolve_host(&target.host, UPLOAD_PORT).map_err(|e| {
+            AvatarError::NetworkError(format!(
+                "stage=upload_resolve host={} image_bytes={} {e}",
+                target.host,
+                image.len()
+            ))
+        })?;
+        let mut pinned = None;
+        let mut last_error = None;
+        for addr in &addrs {
+            match http::post_to(
+                &target.host,
+                *addr,
+                &target.path,
+                &content_type,
+                &form_body,
+                timeout,
+            ) {
+                Ok(response) => {
+                    pinned = Some((*addr, response));
+                    break;
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+        let (upload_addr, response) = pinned.ok_or_else(|| {
+            last_error.unwrap_or_else(|| {
+                AvatarError::NetworkError(format!(
+                    "stage=upload_header host={} no addresses",
+                    target.host
+                ))
+            })
+        })?;
         let code = self
             .backend
             .upload_header(response.status, &response.body)?;
@@ -217,9 +248,10 @@ impl AvatarClient {
             return Err(AvatarError::from_status_detail(
                 code,
                 format!(
-                    "stage=upload_header backend={code} http={} host={} path={} body={}",
+                    "stage=upload_header backend={code} http={} host={} addr={upload_addr} image_bytes={} path={} body={}",
                     response.status,
                     target.host,
+                    image.len(),
                     target.path,
                     body_snippet(&response.body)
                 ),
@@ -236,23 +268,39 @@ impl AvatarClient {
             let boundary =
                 extract_chunk_boundary(&chunk.body).ok_or(AvatarError::IntegrityError)?;
             let chunk_type = format!("multipart/form-data; boundary={boundary}");
-            let response = http::post(
-                &target.host,
-                UPLOAD_PORT,
-                &chunk.path,
-                &chunk_type,
-                &chunk.body,
-                timeout,
-            )?;
-            let code = self
-                .backend
-                .upload_chunk_reply(response.status, &response.body)?;
+            // One retry on the same pinned node for a transient
+            // "No Such Task" / network hiccup; the backend has not seen
+            // the reply yet, so resending the same chunk is safe.
+            let mut attempt = 0;
+            let (response, code) = loop {
+                attempt += 1;
+                let response = http::post_to(
+                    &target.host,
+                    upload_addr,
+                    &chunk.path,
+                    &chunk_type,
+                    &chunk.body,
+                    timeout,
+                )?;
+                let no_such_task = response.status == 500
+                    && String::from_utf8_lossy(&response.body).contains("No Such Task");
+                if no_such_task && attempt < 2 {
+                    std::thread::sleep(Duration::from_millis(500));
+                    continue;
+                }
+                let code = self
+                    .backend
+                    .upload_chunk_reply(response.status, &response.body)?;
+                break (response, code);
+            };
             if code != CODE_OK {
                 return Err(AvatarError::from_status_detail(
                     code,
                     format!(
-                        "stage=upload_chunk#{chunk_index} backend={code} http={} path={} body={}",
+                        "stage=upload_chunk#{chunk_index} backend={code} http={} addr={upload_addr} image_bytes={} chunk_bytes={} attempts={attempt} path={} body={}",
                         response.status,
+                        image.len(),
+                        chunk.body.len(),
                         chunk.path,
                         body_snippet(&response.body)
                     ),

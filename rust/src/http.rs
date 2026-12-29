@@ -5,10 +5,10 @@
 //! chunked and close-delimited response bodies.
 
 use crate::error::{AvatarError, CoreResult};
-use crate::net::connect_tcp;
+use crate::net::{connect_addr, connect_tcp};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
@@ -38,6 +38,27 @@ pub fn post(
     request(host, port, head.as_bytes(), Some(body), timeout)
 }
 
+/// POST to a pinned resolved address (Host header still uses `host`), so a
+/// multi-request upload sequence stays on the same server node.
+pub fn post_to(
+    host: &str,
+    addr: SocketAddr,
+    path: &str,
+    content_type: &str,
+    body: &[u8],
+    timeout: Duration,
+) -> CoreResult<HttpResponse> {
+    let host_header = host_header(host, addr.port());
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: {host_header}\r\nAccept: */*\r\nConnection: close\r\nUser-Agent: {GARENA_USER_AGENT}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    let stream = connect_addr(&addr, timeout).map_err(|e| {
+        AvatarError::NetworkError(format!("stage=http_connect {host}@{addr} {e}"))
+    })?;
+    send_request(stream, &format!("{host}@{addr}"), head.as_bytes(), Some(body), timeout)
+}
+
 pub fn get(host: &str, port: u16, path: &str, timeout: Duration) -> CoreResult<HttpResponse> {
     let host_header = host_header(host, port);
     let head = format!(
@@ -61,9 +82,19 @@ fn request(
     body: Option<&[u8]>,
     timeout: Duration,
 ) -> CoreResult<HttpResponse> {
-    let mut stream = connect_tcp(host, port, timeout).map_err(|e| {
+    let stream = connect_tcp(host, port, timeout).map_err(|e| {
         AvatarError::NetworkError(format!("stage=http_connect {host}:{port} {e}"))
     })?;
+    send_request(stream, &format!("{host}:{port}"), head, body, timeout)
+}
+
+fn send_request(
+    mut stream: TcpStream,
+    label: &str,
+    head: &[u8],
+    body: Option<&[u8]>,
+    timeout: Duration,
+) -> CoreResult<HttpResponse> {
     stream.set_read_timeout(Some(timeout)).map_err(|e| {
         AvatarError::NetworkError(format!("stage=http_set_timeout {e}"))
     })?;
@@ -71,12 +102,12 @@ fn request(
         AvatarError::NetworkError(format!("stage=http_set_timeout {e}"))
     })?;
     stream.write_all(head).map_err(|e| {
-        AvatarError::NetworkError(format!("stage=http_write_head {host}:{port} {e}"))
+        AvatarError::NetworkError(format!("stage=http_write_head {label} {e}"))
     })?;
     if let Some(body) = body {
         stream.write_all(body).map_err(|e| {
             AvatarError::NetworkError(format!(
-                "stage=http_write_body {host}:{port} bytes={} {e}",
+                "stage=http_write_body {label} bytes={} {e}",
                 body.len()
             ))
         })?;
