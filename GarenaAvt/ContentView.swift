@@ -119,7 +119,7 @@ struct ContentView: View {
         let result = await GarenaCore.changeAvatar(
             account: username, password: password,
             preparedImage: prepared, model: model)
-        handle(result)
+        processResult(result)
     }
 
     private func submitCaptcha() async {
@@ -129,10 +129,10 @@ struct ContentView: View {
         status = "Đang gửi captcha…"
         let result = await GarenaCore.continueCaptcha(handle: handle, answer: captchaCode)
         captchaCode = ""
-        handle(result)
+        processResult(result)
     }
 
-    private func handle(_ result: GarenaCore.Response) {
+    private func processResult(_ result: GarenaCore.Response) {
         if result.ok {
             captchaHandle = nil
             captchaImage = nil
