@@ -1,0 +1,46 @@
+Garena Avatar Changer
+Copyright (c) 2026 Yakayna and Garena Avatar Changer contributors
+
+The MIT license in LICENSE covers the original source code in this repository
+except for the components listed below.
+
+SUPPLIED BINARY COMPONENT
+-------------------------
+vendor/sign_cos.wasm
+
+  This is an unmodified prebuilt WebAssembly module taken from the project
+  brief archive garena-avt-change.zip (vendor/sign-cos@1.6.2.js, module
+  version 1.0). The archive did not contain source code or a license for this
+  module. It implements the Garena protocol construction and signing logic
+  and is therefore needed by the app. It is not covered by the MIT license;
+  all rights remain with its original author. If you are a rights holder and
+  want it removed or properly attributed, please open an issue.
+
+APP ARTWORK
+-----------
+docs/app-avatar.jpg
+android/app/src/main/res/drawable-nodpi/app_avatar.jpg
+android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png
+
+  Artwork supplied by the project owner for this app, and launcher imagery
+  derived from it. It is not covered by the MIT license unless the owner
+  holds the necessary rights.
+
+THIRD-PARTY LIBRARIES
+---------------------
+Miuix - Compose Multiplatform UI library
+  Copyright compose-miuix-ui contributors
+  Apache License 2.0 - see licenses/Miuix-APACHE-2.0.txt
+  https://github.com/compose-miuix-ui/miuix
+
+Miuix is used for the Android Compose UI (Scaffold, Cards, TextFields,
+Buttons, dialogs, typography and icons). Rust dependencies and their license
+metadata are pinned in Cargo.lock (image, wasmi, jni, serde, base64, getrandom
+and transitive crates). Android Compose, AndroidX Activity and Lifecycle are
+used under the Apache License 2.0.
+
+TRADEMARKS
+----------
+Garena is a trademark of Garena Online. This is an unofficial, community-made
+project and is not affiliated with, endorsed by or sponsored by Garena.
+

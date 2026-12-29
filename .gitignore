@@ -1,0 +1,7 @@
+build/
+Payload/
+*.ipa
+rust/target/
+xcuserdata/
+*.xcuserstate
+.DS_Store
