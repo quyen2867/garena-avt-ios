@@ -1,0 +1,57 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust + iOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-ios-${{ hashFiles('rust/Cargo.lock') }}
+
+      - name: Build Rust core (staticlib)
+        working-directory: rust
+        run: cargo build --release --target aarch64-apple-ios
+
+      - name: Build app (unsigned)
+        run: |
+          xcodebuild \
+            -project GarenaAvt.xcodeproj \
+            -scheme GarenaAvt \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          APP=$(find build/Build/Products -name "GarenaAvt.app" -maxdepth 3 | head -1)
+          echo "App: $APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -r GarenaAvt-unsigned.ipa Payload
+          ls -lh GarenaAvt-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GarenaAvt-unsigned-ipa
+          path: GarenaAvt-unsigned.ipa
