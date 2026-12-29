@@ -10,6 +10,7 @@
 		AA0000000000000000000018 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000012 /* ContentView.swift */; };
 		AA0000000000000000000019 /* GarenaCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000013 /* GarenaCore.swift */; };
 		AA0000000000000000000020 /* garena_core.h in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000014 /* garena_core.h */; };
+		AA0000000000000000000027 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000028 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -20,6 +21,7 @@
 		AA0000000000000000000014 /* garena_core.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = garena_core.h; sourceTree = "<group>"; };
 		AA0000000000000000000015 /* GarenaAvt-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "GarenaAvt-Bridging-Header.h"; sourceTree = "<group>"; };
 		AA0000000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA0000000000000000000028 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -50,6 +52,7 @@
 				AA0000000000000000000014 /* garena_core.h */,
 				AA0000000000000000000015 /* GarenaAvt-Bridging-Header.h */,
 				AA0000000000000000000016 /* Info.plist */,
+				AA0000000000000000000028 /* Assets.xcassets */,
 			);
 			path = GarenaAvt;
 			sourceTree = "<group>";
@@ -121,6 +124,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA0000000000000000000027 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -140,7 +144,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "export PATH="$HOME/.cargo/bin:$PATH"\nif command -v cargo >/dev/null 2>&1; then\n  case "$SDKROOT" in\n    *iphonesimulator*) RUST_TARGET=aarch64-apple-ios-sim ;;\n    *) RUST_TARGET=aarch64-apple-ios ;;\n  esac\n  cd "$SRCROOT/rust" && cargo build --release --target "$RUST_TARGET"\nelse\n  echo "warning: cargo not found; using prebuilt libgarena_avatar_core.a if present"\nfi\n";
+			shellScript = "if [ \"${GARENA_SKIP_RUST_BUILD:-}\" = \"1\" ]; then\n  echo \"Skipping Rust build (prebuilt by CI)\"\nelif command -v cargo >/dev/null 2>&1; then\n  export PATH=\"$HOME/.cargo/bin:$PATH\"\n  case \"$SDKROOT\" in\n    *iphonesimulator*) RUST_TARGET=aarch64-apple-ios-sim ;;\n    *) RUST_TARGET=aarch64-apple-ios ;;\n  esac\n  cd \"$SRCROOT/rust\" && cargo build --release --target \"$RUST_TARGET\"\nelse\n  echo \"warning: cargo not found; using prebuilt libgarena_avatar_core.a if present\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -180,6 +184,7 @@
 		AA0000000000000000000023 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
 				CURRENT_PROJECT_VERSION = 1;
@@ -193,7 +198,11 @@
 					"$(SRCROOT)/rust/target/aarch64-apple-ios-sim/release",
 				);
 				MARKETING_VERSION = 1.0;
-				OTHER_LDFLAGS = "-lgarena_avatar_core";
+				OTHER_LDFLAGS = (
+					"-lgarena_avatar_core",
+					"-framework",
+					Security,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.quyen.garenaavt;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "GarenaAvt/GarenaAvt-Bridging-Header.h";
@@ -205,6 +214,7 @@
 		AA0000000000000000000024 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
 				CURRENT_PROJECT_VERSION = 1;
@@ -218,7 +228,11 @@
 					"$(SRCROOT)/rust/target/aarch64-apple-ios-sim/release",
 				);
 				MARKETING_VERSION = 1.0;
-				OTHER_LDFLAGS = "-lgarena_avatar_core";
+				OTHER_LDFLAGS = (
+					"-lgarena_avatar_core",
+					"-framework",
+					Security,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.quyen.garenaavt;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "GarenaAvt/GarenaAvt-Bridging-Header.h";

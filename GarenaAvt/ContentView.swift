@@ -81,7 +81,16 @@ struct ContentView: View {
                 Task {
                     if let item = item,
                        let data = try? await item.loadTransferable(type: Data.self) {
-                        imageData = data
+                        // Convert HEIC/HEIF (iPhone default) to JPEG for Rust core
+                        if let ui = UIImage(data: data) {
+                            let renderer = UIGraphicsImageRenderer(size: ui.size)
+                            let normalized = renderer.image { _ in
+                                ui.draw(in: CGRect(origin: .zero, size: ui.size))
+                            }
+                            imageData = normalized.jpegData(compressionQuality: 0.92) ?? data
+                        } else {
+                            imageData = data
+                        }
                     }
                 }
             }
@@ -127,6 +136,7 @@ struct ContentView: View {
         if result.ok {
             captchaHandle = nil
             captchaImage = nil
+            password = ""
             status = "Xong! Avatar đã được đổi."
         } else if result.code == "captcha_required", let handle = result.handle {
             captchaHandle = handle

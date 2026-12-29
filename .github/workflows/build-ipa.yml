@@ -30,6 +30,8 @@ jobs:
         run: cargo build --release --target aarch64-apple-ios
 
       - name: Build app (unsigned)
+        env:
+          GARENA_SKIP_RUST_BUILD: "1"
         run: |
           xcodebuild \
             -project GarenaAvt.xcodeproj \
