@@ -6,14 +6,16 @@ Tool không chính thức, đăng nhập thẳng vào server Garena bằng giao 
 client gốc. Nên test bằng acc phụ trước. Mật khẩu chỉ dùng trong app,
 không lưu lại, không gửi đi đâu ngoài server Garena.
 
-## Trạng thái (v1.0.0)
+## Trạng thái (v1.0.1)
 
-- IPA chưa ký đã build thành công bằng GitHub Actions và đã test đổi avatar
-  thành công trên iPhone ngày 29/12/2026. Tải ở mục **Releases**:
-  `GarenaAvt-unsigned.ipa`.
+- v1.0.1: retry tối đa 3 lần cho mỗi chunk upload khi gặp lỗi mạng tạm thời
+  hoặc `500 No Such Task` (cùng IP đã ghim), xoá ô captcha khi huỷ/lỗi, thêm
+  lint (`cargo fmt --check`, `cargo clippy -D warnings`) vào CI.
+- v1.0.0 (29/12/2026): đã test đổi avatar thành công trên iPhone.
+- IPA chưa ký build bằng GitHub Actions; tải ở mục **Releases**:
+  `GarenaAvt-unsigned.ipa` (kèm file `.sha256`).
 - Core Rust + FFI qua `cargo test --release` trên host (20 unit test +
-  doc-test), `cargo fmt --check` và `cargo clippy -D warnings` sạch; CI chạy
-  lại các bước này ở mỗi lần build.
+  doc-test); CI chạy lại các bước lint/test ở mỗi lần build.
 - Kiến trúc, giới hạn đã biết: xem các mục dưới.
 
 ## Kiến trúc
