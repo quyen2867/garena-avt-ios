@@ -167,13 +167,14 @@ fn create_captcha_session(
 
 fn fetch_captcha_image(key: &str) -> CoreResult<Vec<u8>> {
     let path = format!("{CAPTCHA_PATH_PREFIX}{}", encode_uri_component(key));
-    let response = http::get(CAPTCHA_HOST, CAPTCHA_PORT, &path, CAPTCHA_TIMEOUT).map_err(|err| {
-        let detail = err
-            .detail()
-            .map(|d| format!("stage=captcha_fetch {d}"))
-            .unwrap_or_else(|| format!("stage=captcha_fetch {}", err.code()));
-        AvatarError::Detailed(Box::new(AvatarError::CaptchaFetchError), detail)
-    })?;
+    let response =
+        http::get(CAPTCHA_HOST, CAPTCHA_PORT, &path, CAPTCHA_TIMEOUT).map_err(|err| {
+            let detail = err
+                .detail()
+                .map(|d| format!("stage=captcha_fetch {d}"))
+                .unwrap_or_else(|| format!("stage=captcha_fetch {}", err.code()));
+            AvatarError::Detailed(Box::new(AvatarError::CaptchaFetchError), detail)
+        })?;
     if response.status != 200 || response.body.is_empty() {
         return Err(AvatarError::Detailed(
             Box::new(AvatarError::CaptchaFetchError),

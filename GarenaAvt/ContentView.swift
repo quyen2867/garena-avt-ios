@@ -165,6 +165,7 @@ struct ContentView: View {
             GarenaCore.cancel(handle: handle)
             captchaHandle = nil
             captchaImage = nil
+            captchaCode = ""
         }
         status = "Đang xử lý ảnh…"
         let prepared: Data
@@ -209,6 +210,7 @@ struct ContentView: View {
         } else {
             captchaHandle = nil
             captchaImage = nil
+            captchaCode = ""
             status = "Lỗi: \(describe(result.code))" + detailSuffix(result.detail)
         }
     }

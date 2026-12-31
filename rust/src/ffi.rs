@@ -16,7 +16,9 @@ fn json_error(code: &str) -> *mut c_char {
 
 fn json_error_detail(code: &str, detail: Option<&str>) -> *mut c_char {
     let json = match detail {
-        Some(detail) => serde_json::json!({"ok": false, "code": code, "detail": detail}).to_string(),
+        Some(detail) => {
+            serde_json::json!({"ok": false, "code": code, "detail": detail}).to_string()
+        }
         None => format!(r#"{{"ok":false,"code":"{code}"}}"#),
     };
     CString::new(json)
@@ -193,7 +195,7 @@ pub unsafe extern "C" fn garena_free_string(ptr: *mut c_char) {
 #[no_mangle]
 pub unsafe extern "C" fn garena_free_buffer(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
-        drop(Box::from_raw(std::slice::from_raw_parts_mut(ptr, len)));
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)));
     }
 }
 

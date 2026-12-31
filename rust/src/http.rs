@@ -53,10 +53,15 @@ pub fn post_to(
         "POST {path} HTTP/1.1\r\nHost: {host_header}\r\nAccept: */*\r\nConnection: close\r\nUser-Agent: {GARENA_USER_AGENT}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n",
         body.len()
     );
-    let stream = connect_addr(&addr, timeout).map_err(|e| {
-        AvatarError::NetworkError(format!("stage=http_connect {host}@{addr} {e}"))
-    })?;
-    send_request(stream, &format!("{host}@{addr}"), head.as_bytes(), Some(body), timeout)
+    let stream = connect_addr(&addr, timeout)
+        .map_err(|e| AvatarError::NetworkError(format!("stage=http_connect {host}@{addr} {e}")))?;
+    send_request(
+        stream,
+        &format!("{host}@{addr}"),
+        head.as_bytes(),
+        Some(body),
+        timeout,
+    )
 }
 
 pub fn get(host: &str, port: u16, path: &str, timeout: Duration) -> CoreResult<HttpResponse> {
@@ -82,9 +87,8 @@ fn request(
     body: Option<&[u8]>,
     timeout: Duration,
 ) -> CoreResult<HttpResponse> {
-    let stream = connect_tcp(host, port, timeout).map_err(|e| {
-        AvatarError::NetworkError(format!("stage=http_connect {host}:{port} {e}"))
-    })?;
+    let stream = connect_tcp(host, port, timeout)
+        .map_err(|e| AvatarError::NetworkError(format!("stage=http_connect {host}:{port} {e}")))?;
     send_request(stream, &format!("{host}:{port}"), head, body, timeout)
 }
 
@@ -95,15 +99,15 @@ fn send_request(
     body: Option<&[u8]>,
     timeout: Duration,
 ) -> CoreResult<HttpResponse> {
-    stream.set_read_timeout(Some(timeout)).map_err(|e| {
-        AvatarError::NetworkError(format!("stage=http_set_timeout {e}"))
-    })?;
-    stream.set_write_timeout(Some(timeout)).map_err(|e| {
-        AvatarError::NetworkError(format!("stage=http_set_timeout {e}"))
-    })?;
-    stream.write_all(head).map_err(|e| {
-        AvatarError::NetworkError(format!("stage=http_write_head {label} {e}"))
-    })?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|e| AvatarError::NetworkError(format!("stage=http_set_timeout {e}")))?;
+    stream
+        .set_write_timeout(Some(timeout))
+        .map_err(|e| AvatarError::NetworkError(format!("stage=http_set_timeout {e}")))?;
+    stream
+        .write_all(head)
+        .map_err(|e| AvatarError::NetworkError(format!("stage=http_write_head {label} {e}")))?;
     if let Some(body) = body {
         stream.write_all(body).map_err(|e| {
             AvatarError::NetworkError(format!(
@@ -112,9 +116,9 @@ fn send_request(
             ))
         })?;
     }
-    stream.flush().map_err(|e| {
-        AvatarError::NetworkError(format!("stage=http_flush {e}"))
-    })?;
+    stream
+        .flush()
+        .map_err(|e| AvatarError::NetworkError(format!("stage=http_flush {e}")))?;
     read_response(stream)
 }
 
@@ -234,7 +238,9 @@ fn parse_status_line(line: &[u8]) -> CoreResult<u16> {
     }
     parts
         .next()
-        .ok_or_else(|| AvatarError::HttpError(format!("stage=http_status_line missing code: {text:?}")))?
+        .ok_or_else(|| {
+            AvatarError::HttpError(format!("stage=http_status_line missing code: {text:?}"))
+        })?
         .parse::<u16>()
         .map_err(|_| AvatarError::HttpError(format!("stage=http_status_line bad code: {text:?}")))
 }
@@ -250,9 +256,8 @@ fn read_chunked_body<R: BufRead>(reader: &mut R) -> CoreResult<Vec<u8>> {
             ));
         }
         let line = read_line(reader, MAX_HEADER_BYTES)?;
-        let text = std::str::from_utf8(&line).map_err(|_| {
-            AvatarError::HttpError("stage=http_chunked size line not utf8".into())
-        })?;
+        let text = std::str::from_utf8(&line)
+            .map_err(|_| AvatarError::HttpError("stage=http_chunked size line not utf8".into()))?;
         let size_text = text.split(';').next().unwrap_or("").trim();
         let size = usize::from_str_radix(size_text, 16).map_err(|_| {
             AvatarError::HttpError(format!("stage=http_chunked bad size: {size_text:?}"))
@@ -278,9 +283,9 @@ fn read_chunked_body<R: BufRead>(reader: &mut R) -> CoreResult<Vec<u8>> {
             AvatarError::NetworkError(format!("stage=http_read_chunk size={size} {e}"))
         })?;
         let mut crlf = [0u8; 2];
-        reader.read_exact(&mut crlf).map_err(|e| {
-            AvatarError::NetworkError(format!("stage=http_read_chunk_crlf {e}"))
-        })?;
+        reader
+            .read_exact(&mut crlf)
+            .map_err(|e| AvatarError::NetworkError(format!("stage=http_read_chunk_crlf {e}")))?;
         if crlf != *b"\r\n" {
             return Err(AvatarError::HttpError(format!(
                 "stage=http_chunked missing crlf: {crlf:?}"

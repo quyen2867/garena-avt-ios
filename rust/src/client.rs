@@ -18,6 +18,9 @@ const CODE_UPLOAD_COMPLETE: i32 = 2;
 const CODE_CAPTCHA_REQUIRED: i32 = -6;
 const MAX_FRAMES: usize = 64;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
+/// Total attempts per chunk: the first send plus two retries.
+const MAX_CHUNK_ATTEMPTS: usize = 3;
+const CHUNK_RETRY_DELAY: Duration = Duration::from_millis(500);
 const UPLOAD_PORT: u16 = 80;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,7 +154,9 @@ impl AvatarClient {
                 }
             }
         }
-        Err(AvatarError::ServerError("stage=login_exhausted_rounds".into()))
+        Err(AvatarError::ServerError(
+            "stage=login_exhausted_rounds".into(),
+        ))
     }
 
     pub fn login(&mut self, account: &str, password: &str) -> CoreResult<LoginOutcome> {
@@ -192,7 +197,10 @@ impl AvatarClient {
         if code != CODE_OK {
             return Err(AvatarError::from_status_detail(
                 code,
-                format!("stage=prepare_upload backend={code} model={model} image_bytes={}", image.len()),
+                format!(
+                    "stage=prepare_upload backend={code} model={model} image_bytes={}",
+                    image.len()
+                ),
             ));
         }
         let target = self.backend.upload_target()?;
@@ -268,24 +276,34 @@ impl AvatarClient {
             let boundary =
                 extract_chunk_boundary(&chunk.body).ok_or(AvatarError::IntegrityError)?;
             let chunk_type = format!("multipart/form-data; boundary={boundary}");
-            // One retry on the same pinned node for a transient
-            // "No Such Task" / network hiccup; the backend has not seen
-            // the reply yet, so resending the same chunk is safe.
+            // Up to MAX_CHUNK_ATTEMPTS sends of the same chunk on the same
+            // pinned node for a transient "No Such Task" or network error
+            // (timeout, reset, short read). The backend has not seen a reply
+            // yet, so resending the identical chunk is safe.
             let mut attempt = 0;
             let (response, code) = loop {
                 attempt += 1;
-                let response = http::post_to(
+                let response = match http::post_to(
                     &target.host,
                     upload_addr,
                     &chunk.path,
                     &chunk_type,
                     &chunk.body,
                     timeout,
-                )?;
+                ) {
+                    Ok(response) => response,
+                    Err(error) => {
+                        if attempt < MAX_CHUNK_ATTEMPTS {
+                            std::thread::sleep(CHUNK_RETRY_DELAY);
+                            continue;
+                        }
+                        return Err(error);
+                    }
+                };
                 let no_such_task = response.status == 500
                     && String::from_utf8_lossy(&response.body).contains("No Such Task");
-                if no_such_task && attempt < 2 {
-                    std::thread::sleep(Duration::from_millis(500));
+                if no_such_task && attempt < MAX_CHUNK_ATTEMPTS {
+                    std::thread::sleep(CHUNK_RETRY_DELAY);
                     continue;
                 }
                 let code = self
@@ -312,7 +330,10 @@ impl AvatarClient {
         if code != CODE_OK || update.is_empty() {
             return Err(AvatarError::from_status_detail(
                 code,
-                format!("stage=build_user_info_update backend={code} packet_bytes={}", update.len()),
+                format!(
+                    "stage=build_user_info_update backend={code} packet_bytes={}",
+                    update.len()
+                ),
             ));
         }
 

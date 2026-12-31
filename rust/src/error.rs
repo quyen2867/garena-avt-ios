@@ -63,11 +63,18 @@ impl AvatarError {
     /// io error) shown in the UI so a screenshot identifies the exact cause.
     pub fn detail(&self) -> Option<&str> {
         let text = match self {
-            Self::ServerError(d) | Self::HttpError(d) | Self::NetworkError(d)
-            | Self::Internal(d) | Self::Detailed(_, d) => d.as_str(),
+            Self::ServerError(d)
+            | Self::HttpError(d)
+            | Self::NetworkError(d)
+            | Self::Internal(d)
+            | Self::Detailed(_, d) => d.as_str(),
             _ => "",
         };
-        if text.is_empty() { None } else { Some(text) }
+        if text.is_empty() {
+            None
+        } else {
+            Some(text)
+        }
     }
 
     pub fn from_status_detail(code: i32, detail: String) -> Self {

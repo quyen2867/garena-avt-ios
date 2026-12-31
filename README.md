@@ -12,7 +12,8 @@ không lưu lại, không gửi đi đâu ngoài server Garena.
   thành công trên iPhone ngày 29/12/2026. Tải ở mục **Releases**:
   `GarenaAvt-unsigned.ipa`.
 - Core Rust + FFI qua `cargo test --release` trên host (20 unit test +
-  doc-test); CI chạy lại bước này ở mỗi lần build.
+  doc-test), `cargo fmt --check` và `cargo clippy -D warnings` sạch; CI chạy
+  lại các bước này ở mỗi lần build.
 - Kiến trúc, giới hạn đã biết: xem các mục dưới.
 
 ## Kiến trúc
@@ -33,10 +34,11 @@ không lưu lại, không gửi đi đâu ngoài server Garena.
    (push lên `main` cũng tự chạy).
 3. Tải artifact `GarenaAvt-unsigned-ipa`, giải nén lấy `GarenaAvt-unsigned.ipa`.
 
-Workflow chạy trên `macos-15`: cài Rust + target `aarch64-apple-ios`,
-chạy `cargo test --release` trên host, `cargo build --release` ra staticlib,
-rồi `xcodebuild` với `CODE_SIGNING_ALLOWED=NO` và đóng gói `Payload/` thành
-IPA chưa ký.
+Workflow chạy trên `macos-15`, ghim Rust `1.98.1`: cài target
+`aarch64-apple-ios`, chạy `cargo fmt --check`, `cargo clippy --release
+--all-targets -- -D warnings` và `cargo test --release` trên host, sau đó
+`cargo build --release` ra staticlib, rồi `xcodebuild` với
+`CODE_SIGNING_ALLOWED=NO` và đóng gói `Payload/` thành IPA chưa ký.
 
 ## Cài lên iPhone (sideload)
 
