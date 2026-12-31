@@ -16,6 +16,10 @@ jobs:
         with:
           targets: aarch64-apple-ios
 
+      - name: Test Rust core (host)
+        working-directory: rust
+        run: cargo test --release
+
       - name: Cache cargo
         uses: actions/cache@v4
         with:
